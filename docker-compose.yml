@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: food-delivery-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: food-delivery-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      target: backend
+    container_name: food-delivery-backend
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - DATABASE_URL=postgres://postgres:postgres@db:5432/postgres?sslmode=disable
+      - REDIS_URL=redis://redis:6379
+      - STREAM_NAME=order_events
+      - GROUP_NAME=backend_monitors
+      - CONSUMER_CONCURRENCY=3
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  generator:
+    build:
+      context: .
+      target: generator
+    container_name: food-delivery-generator
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - STREAM_NAME=order_events
+      - EVENTS_PER_SECOND=2.0
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
